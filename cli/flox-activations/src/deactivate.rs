@@ -15,6 +15,7 @@ use shell_gen::{Shell, ShellWithPath};
 use crate::attach_diff::diff_serializer::{DiffSerializer, FLOX_HOOK_DIFF_VAR};
 use crate::gen_rc::bash::{BashStartupArgs, generate_bash_profile_commands};
 use crate::gen_rc::fish::{FishStartupArgs, generate_fish_profile_commands};
+use crate::gen_rc::nu::{NuStartupArgs, generate_nu_profile_commands};
 use crate::gen_rc::tcsh::{TcshStartupArgs, generate_tcsh_profile_commands};
 use crate::gen_rc::zsh::{ZshStartupArgs, generate_zsh_profile_commands};
 use crate::gen_rc::{Action, DeactivateCtx};
@@ -122,6 +123,10 @@ pub fn generate_deactivate_script_with_diff(
         ShellWithPath::Tcsh(_) => {
             let action: Action<TcshStartupArgs> = Action::Deactivate(ctx);
             generate_tcsh_profile_commands(&action, writer)
+        },
+        ShellWithPath::Nu(_) => {
+            let action: Action<NuStartupArgs> = Action::Deactivate(ctx);
+            generate_nu_profile_commands(&action, writer)
         },
     }?;
 

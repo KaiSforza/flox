@@ -22,6 +22,7 @@ pub enum ShellWithPath {
     Fish(PathBuf),
     Tcsh(PathBuf),
     Zsh(PathBuf),
+    Nu(PathBuf),
 }
 
 impl TryFrom<&Path> for ShellWithPath {
@@ -33,6 +34,7 @@ impl TryFrom<&Path> for ShellWithPath {
             Some(name) if name == "fish" => Ok(ShellWithPath::Fish(value.to_owned())),
             Some(name) if name == "tcsh" => Ok(ShellWithPath::Tcsh(value.to_owned())),
             Some(name) if name == "zsh" => Ok(ShellWithPath::Zsh(value.to_owned())),
+            Some(name) if name == "nu" => Ok(ShellWithPath::Nu(value.to_owned())),
             _ => Err(Error::UnsupportedShell(value.to_string_lossy().to_string())),
         }
     }
@@ -45,6 +47,7 @@ impl Display for ShellWithPath {
             ShellWithPath::Fish(_) => write!(f, "fish"),
             ShellWithPath::Tcsh(_) => write!(f, "tcsh"),
             ShellWithPath::Zsh(_) => write!(f, "zsh"),
+            ShellWithPath::Nu(_) => write!(f, "nu"),
         }
     }
 }
@@ -57,6 +60,7 @@ impl ShellWithPath {
             ShellWithPath::Fish(path) => path,
             ShellWithPath::Tcsh(path) => path,
             ShellWithPath::Zsh(path) => path,
+            ShellWithPath::Nu(path) => path,
         }
     }
 
@@ -67,6 +71,7 @@ impl ShellWithPath {
             ShellWithPath::Fish(_) => "fish",
             ShellWithPath::Tcsh(_) => "tcsh",
             ShellWithPath::Zsh(_) => "zsh",
+            ShellWithPath::Nu(_) => "nu",
         }
     }
 }
@@ -78,6 +83,7 @@ pub enum Shell {
     Zsh,
     Tcsh,
     Fish,
+    Nu,
 }
 
 impl std::str::FromStr for Shell {
@@ -89,6 +95,7 @@ impl std::str::FromStr for Shell {
             "zsh" => Ok(Self::Zsh),
             "tcsh" => Ok(Self::Tcsh),
             "fish" => Ok(Self::Fish),
+            "nu" => Ok(Self::Nu),
             _ => Err(Error::UnsupportedShell(s.to_string())),
         }
     }
@@ -101,6 +108,7 @@ impl From<ShellWithPath> for Shell {
             ShellWithPath::Fish(_) => Shell::Fish,
             ShellWithPath::Tcsh(_) => Shell::Tcsh,
             ShellWithPath::Zsh(_) => Shell::Zsh,
+            ShellWithPath::Nu(_) => Shell::Nu,
         }
     }
 }
@@ -117,6 +125,7 @@ impl From<Shell> for ShellWithPath {
             Shell::Zsh => ShellWithPath::Zsh(path),
             Shell::Tcsh => ShellWithPath::Tcsh(path),
             Shell::Fish => ShellWithPath::Fish(path),
+            Shell::Nu => ShellWithPath::Nu(path),
         }
     }
 }
@@ -129,29 +138,49 @@ impl Display for Shell {
             Self::Zsh => write!(f, "zsh"),
             Self::Tcsh => write!(f, "tcsh"),
             Self::Fish => write!(f, "fish"),
+            Self::Nu => write!(f, "nu"),
         }
     }
 }
 
 impl Shell {
+    /// Set the terminator here for later usage
+    /// Short name is easier to use later, and easier to override with something like
+    /// `\n` later. This may be required for Nushell.
+    pub fn sc(&self) -> String {
+        match self {
+            _ => ";".into(),
+        }
+    }
+
     /// Set a shell variable that is not exported
     pub fn set_var_not_exported(&self, var: &str, value: &str) -> String {
         let escaped_value = shell_escape::escape(Cow::Borrowed(value));
         match self {
-            Self::Bash => format!("{var}={escaped_value};"),
-            Self::Fish => format!("set -g {var} {escaped_value};"),
-            Self::Tcsh => format!("set {var} = {escaped_value};"),
-            Self::Zsh => format!("typeset -g {var}={escaped_value};"),
+            Self::Bash => format!("{var}={escaped_value}{}", self.sc()),
+            Self::Fish => format!("set -g {var} {escaped_value}{}", self.sc()),
+            Self::Tcsh => format!("set {var} = {escaped_value}{}", self.sc()),
+            Self::Zsh => format!("typeset -g {var}={escaped_value}{}", self.sc()),
+            Self::Nu => format!("$env.{var} = {escaped_value}{}", self.sc()),
+        }
+    }
+
+    pub fn get_var(&self, var: &str) -> String {
+        match self {
+            // Uses the "defaulting" variant in Nushell, as other shells behave
+            // this way. Returns nushell `null` value if it's not set instead of
+            // an error.
+            Self::Nu => format!("$env.{var}?"),
+            _ => format!("${var}"),
         }
     }
 
     /// The variable a shell uses to refer to its own PID
     pub fn self_pid_var(&self) -> &'static str {
         match self {
-            Self::Bash => "$$",
+            Self::Bash | Self::Tcsh | Self::Zsh => "$$",
             Self::Fish => "$fish_pid",
-            Self::Tcsh => "$$",
-            Self::Zsh => "$$",
+            Self::Nu => "$nu.pid",
         }
     }
 }
@@ -272,6 +301,27 @@ impl GenerateShell for SetVar {
             (Shell::Fish, false, false) => {
                 write!(writer, "set -g {} {};", self.name, escaped_value)?;
             },
+
+            (Shell::Nu, false, true) => {
+                write!(writer, "$env.{} = {};", self.name, escaped_value)?;
+            },
+            (Shell::Nu, false, false) => {
+                write!(writer, "$env.{} = \"{}\";", self.name, self.value)?;
+            },
+            (Shell::Nu, true, true) => {
+                write!(
+                    writer,
+                    "export-env {{ $env.{} = {} }};",
+                    self.name, escaped_value
+                )?;
+            },
+            (Shell::Nu, true, false) => {
+                write!(
+                    writer,
+                    "export-env {{ $env.{} = \"{}\" }};",
+                    self.name, self.value
+                )?;
+            },
         }
         Ok(())
     }
@@ -330,6 +380,13 @@ impl GenerateShell for UnsetVar {
             (Shell::Fish, _) => {
                 write!(writer, "set -e {};", self.name)?;
             },
+            (Shell::Nu, _) => {
+                write!(
+                    writer,
+                    "export-env {{ hide-env --ignore-errors {} }};",
+                    self.name
+                )?;
+            },
         }
         Ok(())
     }
@@ -353,10 +410,17 @@ impl Source {
 }
 
 impl GenerateShell for Source {
-    fn generate(&self, _shell: Shell, writer: &mut impl Write) -> Result<(), Error> {
+    fn generate(&self, shell: Shell, writer: &mut impl Write) -> Result<(), Error> {
         let path_str = self.path.to_string_lossy();
         let escaped_path = shell_escape::escape(Cow::Borrowed(path_str.as_ref()));
-        write!(writer, "source {};", escaped_path)?;
+        match shell {
+            Shell::Nu => {
+                write!(writer, "use \"{}\";", path_str)?;
+            },
+            _ => {
+                write!(writer, "source {};", escaped_path)?;
+            },
+        }
         Ok(())
     }
 

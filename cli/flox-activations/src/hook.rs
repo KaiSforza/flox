@@ -52,6 +52,7 @@ use flox_core::activate::context::AutoActivateFishMode;
 use flox_core::activate::vars::{FLOX_INVOCATION_TYPES_VAR, FLOX_INVOCATION_TYPES_WIRE_VAR};
 use flox_core::hook_actions::{PROMPT_HOOK_VERSION_ENV, prompt_hook_marker_value};
 use indoc::formatdoc;
+use shell_gen::Shell;
 
 pub fn bash_hook(flox_bin: &str) -> String {
     let flox_bin = shell_escape::escape(Cow::Borrowed(flox_bin));
@@ -297,6 +298,19 @@ fn tcsh_escape_in_alias(word: &str) -> String {
 /// Whether [`tcsh_hook`] can embed `word` at all; see the comment above it.
 pub fn tcsh_alias_can_embed(word: &str) -> bool {
     !word.contains(['\'', '"', '$', '`', '!'])
+}
+
+/// The if statement makes sure we don't add the hook multiple times.
+pub fn nu_hook(flox_bin: &str) -> String {
+    let hook_cmd = format!(
+        r#"'^"{flox_bin}" hook-env --shell {} --shell-pid {} --invocation-types ({} | default "")'"#,
+        Shell::Nu,
+        Shell::Nu.self_pid_var(),
+        Shell::Nu.get_var(FLOX_INVOCATION_TYPES_VAR)
+    );
+    format!(
+        r#"if {hook_cmd} not-in $env.config.hooks.pre_prompt {{ $env.config.hooks.pre_prompt ++= [ {hook_cmd} ] }}"#
+    )
 }
 
 #[cfg(test)]

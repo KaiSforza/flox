@@ -19,6 +19,7 @@ use crate::cli::attach::{AttachArgs, AttachExclusiveArgs};
 use crate::env_trace::EnvTrace;
 use crate::gen_rc::bash::{BashStartupArgs, generate_bash_profile_commands};
 use crate::gen_rc::fish::{FishStartupArgs, generate_fish_profile_commands};
+use crate::gen_rc::nu::{NuStartupArgs, generate_nu_profile_commands};
 use crate::gen_rc::tcsh::{TcshStartupArgs, generate_tcsh_profile_commands};
 use crate::gen_rc::zsh::{ZshStartupArgs, generate_zsh_profile_commands};
 use crate::gen_rc::{Action, ShellStartupArgs, StartupCtx};
@@ -198,6 +199,16 @@ pub(crate) fn startup_ctx(
             flox_bin: ctx.flox_bin.clone(),
             set_prompt,
         }),
+        ShellWithPath::Nu(_) => ShellStartupArgs::Nu(NuStartupArgs {
+            flox_activate_tracelevel: subsystem_verbosity,
+            add_sbin: ctx.attach_ctx.add_sbin,
+            invocation_type,
+            env_pointer: ctx.env_pointer.clone(),
+            clean_up,
+            register_hook,
+            flox_bin: ctx.flox_bin.clone(),
+            set_prompt,
+        }),
     };
 
     Ok(StartupCtx {
@@ -224,6 +235,13 @@ pub(crate) fn write_to_writer(ctx: &StartupCtx, writer: &mut impl std::io::Write
                 attach_diff,
             };
             generate_fish_profile_commands(&action, writer)?
+        },
+        ShellStartupArgs::Nu(args) => {
+            let action = Action::Activate {
+                args: args.clone(),
+                attach_diff,
+            };
+            generate_nu_profile_commands(&action, writer)?
         },
         ShellStartupArgs::Tcsh(args) => {
             let action = Action::Activate {
@@ -337,11 +355,12 @@ fn activate_shell_command(shell_command: String, startup_ctx: StartupCtx) -> Res
             }
         },
         ShellWithPath::Fish(_) => {
+            command.args(["--init-command", &format!("source '{}'", rcfile)]);
+        },
+        ShellWithPath::Nu(_) => {
             command.args([
-                "--init-command",
-                &format!("source '{}'", rcfile),
-                "-c",
-                &shell_command,
+                "--commands",
+                &format!("module use '{rcfile}'; {}", &shell_command),
             ]);
         },
         ShellWithPath::Tcsh(_) => {
@@ -436,6 +455,12 @@ fn activate_interactive(startup_ctx: StartupCtx) -> Result<()> {
         },
         ShellWithPath::Fish(_) => {
             command.args(["--init-command", &format!("source '{}'", rcfile)]);
+        },
+        ShellWithPath::Nu(_) => {
+            command.args([
+                "--execute",
+                &format!("overlay use '{}' as _flox_overlay", rcfile),
+            ]);
         },
         ShellWithPath::Tcsh(_) => {
             // The tcsh implementation will source our custom `~/.tcshrc`,

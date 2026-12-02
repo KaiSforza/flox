@@ -7,7 +7,7 @@ use std::{env, fs};
 use anyhow::{Context, Result, anyhow, bail};
 use bpaf::Bpaf;
 use crossterm::tty::IsTty;
-use flox_activations::hook::{bash_hook, fish_hook, tcsh_hook, zsh_hook};
+use flox_activations::hook::{bash_hook, fish_hook, nu_hook, tcsh_hook, zsh_hook};
 use flox_config::{AutoActivationPreference, Config, EnvironmentPromptConfig};
 use flox_core::activate::context::{
     ActivateCtx,
@@ -164,6 +164,7 @@ impl Activate {
             ShellWithPath::Zsh(_) => zsh_hook(&flox_bin),
             ShellWithPath::Fish(_) => fish_hook(&flox_bin, config.flox.auto_activate_fish_mode),
             ShellWithPath::Tcsh(_) => tcsh_hook(&flox_bin),
+            ShellWithPath::Nu(_) => nu_hook(&flox_bin),
         };
         stdout().write_all(script.as_bytes())?;
         Ok(())

@@ -11,11 +11,13 @@ use crate::attach_diff::AttachDiff;
 use crate::attach_diff::diff_serializer::DiffSerializer;
 use crate::gen_rc::bash::BashStartupArgs;
 use crate::gen_rc::fish::FishStartupArgs;
+use crate::gen_rc::nu::NuStartupArgs;
 use crate::gen_rc::tcsh::TcshStartupArgs;
 use crate::gen_rc::zsh::ZshStartupArgs;
 
 pub mod bash;
 pub mod fish;
+pub mod nu;
 pub mod tcsh;
 pub mod zsh;
 
@@ -74,6 +76,7 @@ pub enum ShellStartupArgs {
     Fish(FishStartupArgs),
     Tcsh(TcshStartupArgs),
     Zsh(ZshStartupArgs),
+    Nu(NuStartupArgs),
 }
 
 /// Context for shell startup, shared between normal and container activations.

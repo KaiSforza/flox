@@ -1028,6 +1028,9 @@ fn write_activate_command(shell: Shell, project_dir: &Path, writer: &mut impl Wr
                 r#"eval "`exec {escaped_bin} activate --dir {escaped_dir} --from-hook`";"#
             )?;
         },
+        Shell::Nu => {
+            writeln!(writer, r#" # Activate Command... "#)?;
+        },
     }
     Ok(())
 }

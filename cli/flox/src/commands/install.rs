@@ -692,12 +692,14 @@ fn prompt_to_modify_rc_file() -> Result<bool, anyhow::Error> {
         },
         ShellWithPath::Tcsh(_) => r#"eval "`flox activate --default -m run`""#.to_string(),
         ShellWithPath::Fish(_) => "flox activate --default -m run | source".to_string(),
+        ShellWithPath::Nu(_) => "".to_string(),
     };
     let rc_file_names = match shell {
         ShellWithPath::Bash(_) => vec![".bashrc", ".profile"],
         ShellWithPath::Zsh(_) => vec![".zshrc", ".zprofile"],
         ShellWithPath::Tcsh(_) => vec![".tcshrc"],
         ShellWithPath::Fish(_) => vec!["config.fish"],
+        ShellWithPath::Nu(_) => vec!["flox.nu"],
     };
     let joined = rc_file_names.join(" and ");
     let msg = |files: &[&str]| {
@@ -753,6 +755,7 @@ fn locate_rc_file(shell: &ShellWithPath, name: impl AsRef<str>) -> Result<PathBu
         // Note, this `.config` is _not_ what you get from `dirs::config_dir`,
         // which points at `Application Support`
         Fish(_) => home.join(".config/fish").join(name.as_ref()),
+        Nu(_) => home.join(".config/nushell/autoload").join(name.as_ref()),
     };
     Ok(rc_file)
 }
